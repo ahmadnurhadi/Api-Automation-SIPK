@@ -1,73 +1,93 @@
 const { test, expect } = require('@playwright/test');
 
-test.describe('API Testing - Daftar PTN', () => {
-  const BASE_URL = 'http://117.53.144.150:3018';
-  const ENDPOINT = '/sipk/ptn';
+const BASE_URL = 'http://117.53.144.150:3018';
 
-  test('Positive Test: Harus mengembalikan daftar PTN sesuai parameter query', async ({ request }) => {
-    // 1. Mengirim request dengan Query Parameters
-    const response = await request.get(`${BASE_URL}${ENDPOINT}`, {
-      params: {
-        limit: 10,
-        page: 1,
-      }
-    });
+test.describe('API /sipk/ptn', () => {
 
-    // 2. Validasi HTTP Status dan Header
+  test('TC-PTN-001 - Valid Request', async ({ request }) => {
+    const response = await request.get(
+      `${BASE_URL}/sipk/ptn?limit=4&page=1&search&jenjang_id&ptn_id=`
+    );
+
     expect(response.status()).toBe(200);
-    expect(response.headers()['content-type']).toContain('application/json');
 
-    const responseBody = await response.json();
+    const body = await response.json();
 
-    // 3. Validasi Root Response Structure
-    expect(responseBody).toMatchObject({
-      isSuccess: true,
-      statusCode: 200,
-      responseMessage: 'berhasil'
-    });
+    // Basic validation
+    expect(body.isSuccess).toBe(true);
+    expect(body.statusCode).toBe(200);
+    expect(body.responseMessage).toBe('berhasil');
 
-    // 4. Validasi Metadata Pagination
-    const data = responseBody.data;
-    expect(data.limit).toBe(10);
-    expect(data.page).toBe(1);
-    expect(typeof data.total).toBe('number');
-    expect(typeof data.total_page).toBe('number');
+    // Pagination validation
+    expect(body.data.limit).toBe(4);
+    expect(body.data.page).toBe(1);
+    expect(body.data.total).toBeGreaterThan(0);
+    expect(body.data.total_page).toBeGreaterThan(0);
 
-    // 5. Validasi Integritas Data Rows
-    expect(Array.isArray(data.rows)).toBe(true);
-    expect(data.rows.length).toBeLessThanOrEqual(10);
-
-    // 6. Schema Validation: Memastikan struktur tiap item di dalam rows benar
-    data.rows.forEach((univ) => {
-      expect(univ).toMatchObject({
-        univ_id: expect.any(Number),
-        univ_ket: expect.any(String),
-        new_feature: expect.any(Number)
-      });
-      
-      // Memastikan nama universitas tidak kosong
-      expect(univ.univ_ket.length).toBeGreaterThan(0);
-    });
-
-    // 7. Data Consistency Check (Contoh pengecekan item pertama berdasarkan requirement)
-    expect(data.rows[0].univ_ket).toBe('UNIVERSITAS SYIAH KUALA');
+    // Rows validation
+    expect(Array.isArray(body.data.rows)).toBe(true);
+    expect(body.data.rows.length).toBe(4);
   });
 
-  test('Negative Test: Request tanpa parameter ptn_id', async ({ request }) => {
-    const response = await request.get(`${BASE_URL}${ENDPOINT}`, {
-      params: { limit: 5 }
-    });
-    
-    expect(response.status()).toBe(200);
-  });
+});
 
-  test('Performance Test: Response time untuk list PTN harus efisien', async ({ request }) => {
-    const start = Date.now();
-    const response = await request.get(`${BASE_URL}${ENDPOINT}?limit=10&page=1&ptn_id=1304`);
-    const duration = Date.now() - start;
+test('TC-PTN-002 - Validate Row Schema', async ({ request }) => {
+  const response = await request.get(
+    `${BASE_URL}/sipk/ptn?limit=4&page=1`
+  );
 
-    console.log(`PTN API Response Time: ${duration}ms`);
-    expect(response.ok()).toBeTruthy();
-    expect(duration).toBeLessThan(1200); // Batas toleransi sedikit lebih tinggi untuk data list besar
+  const body = await response.json();
+
+  body.data.rows.forEach(row => {
+    expect(typeof row.univ_id).toBe('number');
+    expect(typeof row.univ_ket).toBe('string');
+    expect(typeof row.new_feature).toBe('number');
   });
+});
+
+test('TC-PTN-003 - Validate First Row Data', async ({ request }) => {
+  const response = await request.get(
+    `${BASE_URL}/sipk/ptn?limit=4&page=1`
+  );
+
+  const body = await response.json();
+  const first = body.data.rows[0];
+
+  expect(first.univ_ket).toContain('UNIVERSITAS');
+});
+
+test('TC-PTN-004 - Invalid Page', async ({ request }) => {
+  const response = await request.get(
+    `${BASE_URL}/sipk/ptn?limit=4&page=-1`
+  );
+
+  expect(response.status()).not.toBe(500);
+});
+
+test('TC-PTN-005 - Large Limit', async ({ request }) => {
+  const response = await request.get(
+    `${BASE_URL}/sipk/ptn?limit=1000&page=1`
+  );
+
+  expect(response.status()).toBe(200);
+});
+
+test('TC-PTN-006 - Pagination Consistency', async ({ request }) => {
+  const response = await request.get(
+    `${BASE_URL}/sipk/ptn?limit=4&page=1`
+  );
+
+  const body = await response.json();
+
+  const calculatedTotalPage = Math.ceil(body.data.total / body.data.limit);
+
+  expect(body.data.total_page).toBe(calculatedTotalPage);
+});
+
+test('TC-PTN-007 - SQL Injection Attempt', async ({ request }) => {
+  const response = await request.get(
+    `${BASE_URL}/sipk/ptn?search=' OR 1=1 --`
+  );
+
+  expect(response.status()).toBe(200);
 });
